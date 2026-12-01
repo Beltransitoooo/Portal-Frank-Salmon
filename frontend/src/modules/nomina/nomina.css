@@ -1,0 +1,128 @@
+/* Nómina: lo común (herramientas, resumen, ventanas, avisos) está en components/Lista.css y
+ * components/Formulario.css. Aquí solo la tabla tipo Excel y sus controles. */
+.nom {
+  color: var(--text);
+  font-family: var(--f-body);
+  padding-bottom: 40px;
+
+  .nom-oculto {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+
+  /* ---------- Selector de semana y botones ---------- */
+  .nom-tools { flex-wrap: wrap; align-items: center; }
+  .nom-semana {
+    flex: 1 1 220px; min-width: 0;
+    select {
+      width: 100%; height: 44px; padding: 0 38px 0 14px; border-radius: var(--r-control);
+      border: 1px solid var(--line); background-color: var(--bg2); color: var(--titulo); cursor: pointer;
+      font-family: var(--f-display); font-weight: 800; font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase;
+      appearance: none; -webkit-appearance: none; color-scheme: dark;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238fa7ad' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 12px center; background-size: 16px;
+      &:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    }
+  }
+  .nom-acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+  .nom-btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 0 16px 0 12px;
+    svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  }
+
+  /* ---------- Tabla ---------- */
+  .nom-tabla {
+    overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--pizarra);
+    touch-action: pan-x pan-y; /* la tabla se desliza de lado sin mover la página */
+    &:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  }
+  table { width: 100%; min-width: 1180px; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }
+  th:last-child, td:last-child { border-right: 0; }
+  th {
+    position: sticky; top: 0; z-index: 1; padding: 10px 8px; background: var(--pizarra-2);
+    font-family: var(--f-display); font-weight: 800; font-size: 13px; line-height: 1.1; letter-spacing: 0.05em;
+    text-transform: uppercase; text-align: center; color: var(--tiza-suave); vertical-align: bottom;
+    &.calc { color: var(--tiza-tenue); }
+  }
+  td { padding: 0; height: 40px; vertical-align: middle; }
+
+  /* Columnas que se calculan: texto en mono, sin caja de captura */
+  td.calc { padding: 0 10px; text-align: right; white-space: nowrap; font-family: var(--f-mono); font-size: 12.5px; color: var(--tiza-suave); }
+  td.fuerte, th.fuerte { color: var(--crema); font-weight: 600; }
+  td.calc.fuerte { background: var(--accent-soft); color: var(--crema); }
+
+  /* Nombre fijo a la izquierda al deslizar la tabla en el celular */
+  th:first-child, td:first-child { position: sticky; left: 0; z-index: 2; background: var(--pizarra); min-width: 240px; }
+  th:first-child { z-index: 3; background: var(--pizarra-2); text-align: left; padding-left: 12px; }
+  td.texto:nth-child(2) { min-width: 110px; }
+  td.dinero, td.dias { min-width: 96px; }
+
+  .nom-celda {
+    display: block; width: 100%; height: 40px; padding: 0 10px; border: 0; border-radius: 0;
+    background: transparent; color: var(--text); font: inherit; font-size: 13px;
+    -webkit-appearance: none; appearance: none;
+    &::placeholder { color: var(--tiza-tenue); }
+    &:hover { background: var(--pizarra-hundida); }
+    &:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--pizarra-hundida); }
+    &[aria-invalid='true'] { outline: 2px solid var(--error); outline-offset: -2px; }
+  }
+  td.dinero .nom-celda, td.dias .nom-celda { text-align: right; font-family: var(--f-mono); font-size: 12.5px; }
+  td.texto:first-child .nom-celda { font-weight: 700; color: var(--titulo); padding-left: 12px; }
+
+  /* Renglón sin días capturados: se marca para no olvidarlo */
+  tr.sin-dias td.dias { box-shadow: inset 3px 0 0 var(--naranja); }
+
+  tbody tr:hover td { background-color: rgba(207, 220, 216, 0.03); }
+  tbody tr:hover td:first-child { background: var(--pizarra-2); }
+
+  tfoot td {
+    padding: 0 10px; height: 44px; text-align: right; white-space: nowrap; border-bottom: 0;
+    background: var(--pizarra-2); font-family: var(--f-mono); font-size: 12.5px; font-weight: 600; color: var(--tiza);
+  }
+  tfoot td:first-child { background: var(--pizarra-2); }
+  tfoot td:nth-child(2) {
+    text-align: left; font-family: var(--f-display); font-weight: 900; font-size: 16px; letter-spacing: 0.08em; color: var(--crema);
+  }
+  tfoot td.fuerte { color: var(--naranja-texto); font-size: 13.5px; }
+
+  .nom-quitar {
+    width: 44px; min-width: 44px; text-align: center;
+    button {
+      display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-control);
+      border: 0; background: transparent; cursor: pointer; color: var(--tiza-tenue);
+      svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      &:hover { background: var(--error-suave); color: var(--error); }
+      &:focus-visible { outline: 2px solid var(--error); outline-offset: 1px; }
+    }
+  }
+
+  .nom-add { display: inline-block; margin-top: 12px; }
+
+  /* ---------- Ventana «Nueva semana» ---------- */
+  .nom-nota { margin: 8px 0 0; font-family: var(--f-mono); font-size: 12px; color: var(--tiza-suave); }
+  .nom-check {
+    display: flex; align-items: flex-start; gap: 12px; margin-top: 14px; padding: 12px; cursor: pointer;
+    border-radius: var(--r-control); border: 1px solid var(--line); background: var(--bg2);
+    &:has(input:checked) { border-color: var(--naranja); background: var(--accent-soft); }
+    input[type='checkbox'] {
+      flex: none; width: 20px; height: 20px; margin: 1px 0 0; padding: 0; accent-color: var(--naranja); cursor: pointer;
+    }
+    span { display: grid; gap: 4px; }
+    b { font-size: 14px; color: var(--titulo); }
+    small { font-size: 12px; line-height: 1.4; color: var(--tiza-suave); }
+  }
+
+  @media (max-width: 640px) {
+    .nom-tools { align-items: stretch; }
+    .nom-semana { flex: none; width: 100%; } /* en columna, la base de 220px se volvería alto */
+    .nom-acciones { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+    .nom-acciones .lst-agregar { grid-column: 1 / -1; }
+    .nom-btn { justify-content: center; padding: 0 10px; }
+    th:first-child, td:first-child { min-width: 170px; }
+  }
+}
+
+/* Quien tiene el permiso de Nómina captura aunque su rol sea de solo consulta */
+.solo-lectura .nom .lst-agregar { display: inline-flex; }
+.solo-lectura .nom .lst-peligro { display: inline-flex; }

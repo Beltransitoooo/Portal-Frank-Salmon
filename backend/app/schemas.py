@@ -4,7 +4,7 @@ El JSON usa camelCase (proveedorId, creadoEn...) para coincidir con el frontend;
 en Python los campos van en snake_case.
 """
 from datetime import date, datetime, timezone
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 from pydantic.alias_generators import to_camel
@@ -309,6 +309,7 @@ class UsuarioOut(CamelModel):
     nombre: str
     rol: str
     debe_cambiar_password: bool
+    permisos: List[str] = []  # módulos restringidos que puede abrir, p. ej. ["nomina"]
     ultimo_acceso: Optional[datetime] = None
     creado_en: datetime
 
@@ -326,6 +327,7 @@ class SesionOut(CamelModel):
 
 USUARIO = r"^[a-z0-9._-]{3,40}$"  # minúsculas, números, punto, guion y guion bajo
 RolUsuario = Literal["admin", "basico"]
+ModuloRestringido = Literal["nomina"]  # módulos que solo ven las cuentas con permiso
 
 
 class UsuarioCreate(CamelModel):
@@ -349,6 +351,7 @@ class UsuarioUpdate(CamelModel):
     nombre: Optional[str] = Field(default=None, min_length=1, max_length=120)
     rol: Optional[RolUsuario] = None
     activo: Optional[bool] = None
+    permisos: Optional[List[ModuloRestringido]] = None  # lista completa; reemplaza la anterior
 
 
 class RestablecerPasswordIn(CamelModel):
@@ -362,3 +365,68 @@ class UsuarioAdminOut(UsuarioOut):
     @field_serializer("bloqueado_hasta")
     def _bloqueo(self, valor):
         return iso_utc(valor)
+
+
+# ---------- Nómina (solo cuentas con permiso «nomina») ----------
+
+Dinero = Annotated[float, Field(ge=0, le=10_000_000)]  # MXN
+
+
+class NominaRenglonIn(CamelModel):
+    """Columnas que se capturan. Las demás se calculan como en el Excel."""
+    id: Optional[str] = Field(default=None, pattern=ID)
+    orden: int = Field(default=0, ge=0, le=10_000)
+    nombre: str = Field(min_length=1, max_length=120)
+    puesto: str = Field(default="", max_length=80)
+    salario_diario: Dinero = 0
+    dias_laborados: float = Field(default=0, ge=0, le=31)
+    prestamos: Dinero = 0
+    isr: Dinero = 0
+    imss: Dinero = 0
+    bono: Dinero = 0
+
+
+class NominaRenglonUpdate(CamelModel):
+    """Solo se cambian los campos que se envían."""
+    orden: Optional[int] = Field(default=None, ge=0, le=10_000)
+    nombre: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    puesto: Optional[str] = Field(default=None, max_length=80)
+    salario_diario: Optional[Dinero] = None
+    dias_laborados: Optional[float] = Field(default=None, ge=0, le=31)
+    prestamos: Optional[Dinero] = None
+    isr: Optional[Dinero] = None
+    imss: Optional[Dinero] = None
+    bono: Optional[Dinero] = None
+
+
+class NominaRenglonOut(CamelModel):
+    id: str
+    orden: int
+    nombre: str
+    puesto: str
+    salario_diario: float
+    dias_laborados: float
+    prestamos: float
+    isr: float
+    imss: float
+    bono: float
+
+
+class NominaSemanaCreate(CamelModel):
+    inicio: date
+    copiar_de: Optional[str] = Field(default=None, pattern=ID)  # semana de la que se copia al personal
+
+
+class NominaSemanaResumen(CamelModel):
+    id: str
+    inicio: date
+    fin: date
+    personas: int
+    gran_total: float
+
+
+class NominaSemanaOut(CamelModel):
+    id: str
+    inicio: date
+    fin: date
+    renglones: List[NominaRenglonOut]

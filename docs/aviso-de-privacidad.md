@@ -32,10 +32,16 @@ Este aviso aplica a:
 |---|---|---|
 | Usuarios del Portal | Nombre, nombre de usuario, rol (Administrador o Solo consulta), contraseña (se guarda cifrada con un algoritmo de una sola vía; nadie puede leerla), fecha de creación de la cuenta, fecha y hora del último acceso, número de intentos fallidos de acceso y bloqueo temporal de la cuenta | Los captura un administrador del Portal; la contraseña la define el propio usuario |
 | Colaboradores | Nombre, área de trabajo, puesto, turno, fecha de ingreso y estatus (activo o baja) | Los captura un administrador del Portal |
+| Personal en nómina | Nombre, puesto y, por cada semana: salario diario, días laborados, deducciones por préstamos, retención de ISR, cuota de IMSS, bono especial y los totales que resultan de ellos | Los captura en el Portal, o los importa desde el archivo de Excel de nómina, la persona usuaria con permiso de Nómina |
 | Proveedores personas físicas | Nombre, categoría, productos que surten, días y hora de entrega | Los captura el personal del restaurante |
 
+**Datos patrimoniales o financieros:** el módulo de Nómina registra el **salario y las
+deducciones** de cada persona. [VERIFICAR CON EL ABOGADO si, conforme a la ley vigente, estos
+datos requieren **consentimiento expreso** del colaborador y cómo recabarlo; se sugiere usar
+el formato de consentimiento al final de este aviso.]
+
 **No se tratan datos personales sensibles.** El Portal **no** registra domicilio, teléfono,
-CURP, RFC, NSS, datos bancarios, sueldo ni datos de salud.
+CURP, RFC, NSS, datos bancarios ni datos de salud.
 
 ## 4. Finalidades
 
@@ -45,6 +51,7 @@ CURP, RFC, NSS, datos bancarios, sueldo ni datos de salud.
 2. Proteger las cuentas: bloquear temporalmente el acceso tras varios intentos fallidos y cerrar sesiones al cambiar la contraseña.
 3. Organizar al personal por área, puesto y turno, y calcular la antigüedad para la operación diaria del restaurante.
 4. Registrar proveedores, arribos de mercancía, compras urgentes, inventario y menú para la operación del restaurante.
+5. Calcular, registrar y documentar el pago semanal de la nómina del personal (percepciones, deducciones y totales), y generar el formato de nómina para su firma.
 
 **Finalidades secundarias:** ninguna. Los datos **no** se usan con fines de mercadotecnia,
 publicidad ni prospección comercial.
@@ -84,6 +91,8 @@ eliminando el registro, salvo que exista una obligación legal de conservarlo.
 Además de los derechos ARCO, el titular puede pedir que se limite el uso de sus datos
 escribiendo a [CORREO ELECTRÓNICO]. Dentro del Portal, solo los usuarios con rol de
 Administrador pueden modificar datos; los usuarios de Solo consulta únicamente pueden verlos.
+La **Nómina** es un módulo restringido: solo la ven y la editan las cuentas a las que se les
+otorga expresamente ese permiso, sin importar su rol.
 
 ## 8. Almacenamiento en el navegador
 
@@ -97,8 +106,9 @@ módulos destacados, que solo afectan la vista del dispositivo.
 
 Entre otras: contraseñas cifradas de una sola vía, sesiones firmadas que vencen, bloqueo de
 cuenta tras intentos fallidos, conexión cifrada (HTTPS) entre el dispositivo, el servidor y
-la base de datos, acceso a la base de datos restringido al servidor del Portal, y permisos
-por rol.
+la base de datos, acceso a la base de datos restringido al servidor del Portal, permisos
+por rol y acceso a la nómina solo para las cuentas autorizadas. Los archivos de Excel que se
+exportan de la nómina quedan bajo resguardo de quien los descarga.
 
 ## 10. Cambios a este aviso
 

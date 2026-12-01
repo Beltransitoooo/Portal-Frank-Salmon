@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MODULES } from '../modules';
+import { modulosDe } from '../modules';
 import MiniLoader, { MINI_MS } from '../components/Miniloader';
 import { guardarVista, leerVista, roleLabel, useSesion } from '../lib/sesion';
 import Perfil from './Perfil';
@@ -55,9 +55,6 @@ const productoPrincipal = (items = []) =>
 const cantidadPrincipal = (items = []) =>
   items.length ? `${items[0].cantidad} ${items[0].unidad}` : '';
 
-// Navegación: solo «Inicio» y «Módulos»; los módulos listos se eligen de una lista desplegable
-const ACTIVOS = MODULES.filter((m) => !m.soon);
-
 export default function Dashboard({
   onLogout,
   onOpenModule = () => {},
@@ -65,6 +62,10 @@ export default function Dashboard({
 }) {
   const { usuario, puedeEditar } = useSesion();
   const userName = usuario?.nombre || 'Usuario';
+  // Solo los módulos que este usuario puede ver (Nómina, por ejemplo, requiere permiso)
+  const MODULES = modulosDe(usuario);
+  // Navegación: solo «Inicio» y «Módulos»; los módulos listos se eligen de una lista desplegable
+  const ACTIVOS = MODULES.filter((m) => !m.soon);
 
   // id del módulo abierto (null = inicio); al recargar se reabre el último que estaba abierto
   const [view, setView] = useState(() => {
@@ -266,6 +267,7 @@ export default function Dashboard({
       const activos = colaboradores.filter((c) => c.activo !== false).length;
       return { num: activos, unidad: activos === 1 ? 'colaborador activo' : 'colaboradores activos' };
     }
+    if (id === 'nomina') return { num: '$', unidad: 'nómina semanal' };
     return { num: '', unidad: '' };
   };
 

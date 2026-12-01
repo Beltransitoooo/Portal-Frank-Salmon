@@ -10,16 +10,19 @@ import { EVENTO_SESION_TERMINADA, leerToken } from './sesion';
 
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
-export async function api(path, { method = 'GET', body } = {}) {
+/* body: objeto (se manda como JSON) o un archivo/Blob (se manda tal cual).
+ * respuesta: 'json' (por omisión) o 'blob' para descargar archivos (p. ej. el Excel de Nómina). */
+export async function api(path, { method = 'GET', body, respuesta = 'json' } = {}) {
   const token = leerToken();
   const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const archivo = body instanceof Blob;
+  if (body !== undefined) headers['Content-Type'] = archivo ? 'application/octet-stream' : 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : archivo ? body : JSON.stringify(body),
   });
   if (!res.ok) {
     let detalle = '';
@@ -38,7 +41,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     err.detalle = typeof detalle === 'string' ? detalle : '';
     throw err;
   }
-  return res.json();
+  return respuesta === 'blob' ? res.blob() : res.json();
 }
 
 export const nuevoId = () =>

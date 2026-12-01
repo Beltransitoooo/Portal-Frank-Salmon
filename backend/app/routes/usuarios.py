@@ -81,6 +81,12 @@ def editar_usuario(
     if datos.nombre is not None:
         usuario.nombre = _limpio(datos.nombre)
 
+    if datos.permisos is not None:
+        nuevos = set(datos.permisos)
+        usuario.permisos_rel = [p for p in usuario.permisos_rel if p.modulo in nuevos] + [
+            models.PermisoUsuario(modulo=m) for m in sorted(nuevos - set(usuario.permisos))
+        ]
+
     db.commit()
     db.refresh(usuario)
     return usuario

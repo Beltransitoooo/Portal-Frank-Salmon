@@ -3,7 +3,7 @@ import KebabMenu from '../components/Kebabmenu';
 import Modal from '../components/Modal';
 import { SkeletonList } from '../components/Skeleton';
 import { api } from '../lib/api';
-import { roleLabel, useSesion } from '../lib/sesion';
+import { leerSesion, roleLabel, useSesion } from '../lib/sesion';
 import { haceCuanto } from '../modules/fechas';
 
 const Ico = ({ children }) => <svg viewBox="0 0 24 24" aria-hidden="true">{children}</svg>;
@@ -26,11 +26,16 @@ function temporal() {
   return `${t.slice(0, 5)}-${t.slice(5)}`;
 }
 
+/* Módulos restringidos que se pueden dar por cuenta (el servidor acepta la misma lista) */
+const PERMISOS = [
+  { id: 'nomina', nombre: 'Nómina', ayuda: 'Ver y capturar la nómina semanal, importar y exportar el Excel.' },
+];
+
 const bloqueado = (u) => u.bloqueadoHasta && new Date(u.bloqueadoHasta) > new Date();
 
 /* Sección «Usuarios» del perfil (solo administrador) */
 export default function Usuarios() {
-  const { usuario: yo } = useSesion();
+  const { usuario: yo, actualizarSesion } = useSesion();
   const [lista, setLista] = useState(null);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(null); // { tipo: 'agregar' | 'editar' | 'restablecer' | 'desactivar', u? }
@@ -114,6 +119,9 @@ export default function Usuarios() {
                   {!u.activo && <span className="lst-tag alerta"> Desactivada</span>}
                   {u.activo && bloqueado(u) && <span className="lst-tag alerta"> Bloqueada 15 min</span>}
                   {u.activo && u.debeCambiarPassword && !propio && <span className="lst-tag"> Contraseña temporal</span>}
+                  {PERMISOS.filter((p) => u.permisos?.includes(p.id)).map((p) => (
+                    <span key={p.id} className="lst-tag ok"> {p.nombre}</span>
+                  ))}
                 </div>
                 <KebabMenu label={`Opciones de ${u.nombre}`} items={acciones} />
               </li>
@@ -130,6 +138,11 @@ export default function Usuarios() {
           onSaved={(guardado, password) => {
             setModal(null);
             cargar();
+            // Si me cambié mis propios permisos, el menú se actualiza sin volver a entrar
+            if (guardado.id === yo?.id) {
+              const s = leerSesion();
+              if (s) actualizarSesion({ ...s, usuario: { ...s.usuario, permisos: guardado.permisos } });
+            }
             if (password) setTemporalNueva({ usuario: guardado.usuario, nombre: guardado.nombre, password });
             else setToast(`Se guardaron los cambios de ${guardado.nombre}.`);
           }}
@@ -192,6 +205,8 @@ function UsuarioModal({ u, propio, onClose, onSaved }) {
   const [nombre, setNombre] = useState(u?.nombre ?? '');
   const [usuario, setUsuario] = useState(u?.usuario ?? '');
   const [rol, setRol] = useState(u?.rol ?? 'basico');
+  const [permisos, setPermisos] = useState(u?.permisos ?? []);
+  const alternar = (id) => setPermisos((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const [password] = useState(temporal);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -206,11 +221,14 @@ function UsuarioModal({ u, propio, onClose, onSaved }) {
     setGuardando(true);
     try {
       if (editando) {
-        const body = { nombre };
+        const body = { nombre, permisos };
         if (!propio) body.rol = rol;
         onSaved(await api(`/usuarios/${encodeURIComponent(u.id)}`, { method: 'PATCH', body }));
       } else {
-        const nuevo = await api('/usuarios', { method: 'POST', body: { nombre, usuario: usuario.trim().toLowerCase(), rol, password } });
+        let nuevo = await api('/usuarios', { method: 'POST', body: { nombre, usuario: usuario.trim().toLowerCase(), rol, password } });
+        if (permisos.length) {
+          nuevo = await api(`/usuarios/${encodeURIComponent(nuevo.id)}`, { method: 'PATCH', body: { permisos } });
+        }
         onSaved(nuevo, password);
       }
     } catch (err) {
@@ -261,6 +279,16 @@ function UsuarioModal({ u, propio, onClose, onSaved }) {
           </div>
           {propio && <p className="perfil-nota perfil-nota-chica">No puedes cambiar tu propio rol.</p>}
         </div>
+        <fieldset className="fld perfil-permisos">
+          <legend>Módulos restringidos</legend>
+          {PERMISOS.map((p) => (
+            <label key={p.id} className="perfil-permiso">
+              <input type="checkbox" checked={permisos.includes(p.id)} onChange={() => alternar(p.id)} />
+              <span><b>{p.nombre}</b><small>{p.ayuda}</small></span>
+            </label>
+          ))}
+          <p className="perfil-nota perfil-nota-chica">Sin esta casilla, la cuenta no ve el módulo, aunque sea administrador.</p>
+        </fieldset>
         {!editando && (
           <p className="perfil-nota perfil-nota-chica">Al guardar te mostraré una contraseña temporal para compartirla con la persona.</p>
         )}

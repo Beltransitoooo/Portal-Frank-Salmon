@@ -1,5 +1,6 @@
 import React from 'react';
-import { MODULES } from '../modules';
+import { modulosDe } from '../modules';
+import { useSesion } from '../lib/sesion';
 
 /* Contacto de soporte que se muestra en la ayuda. Llénalo cuando se defina
  * (p. ej. { nombre: 'Soporte del portal', contacto: 'WhatsApp 667 000 0000', horario: 'L a S, 9 a 18 h' }).
@@ -14,11 +15,13 @@ const USOS = {
   inventario: <>Existencias por producto (Mariscos, Cerveza, Coca-Cola, Abarrote, Plásticos, Químicos). En 0 aparece como <b>Agotado</b>.</>,
   menu: <>Platillos y precios por sección. Si algo se acabó por hoy: <b>⋮ → Marcar no disponible</b>; no lo borres.</>,
   colaboradores: <>El equipo por área, con puesto, turno y antigüedad. Si alguien deja de trabajar: <b>Dar de baja</b>.</>,
+  nomina: <>La nómina semanal con las mismas columnas del Excel. <b>Nueva semana</b> copia al personal de la anterior; captura días, préstamos, ISR, IMSS y bono, y lo demás se calcula solo. <b>Importar Excel</b> carga una semana desde el archivo de siempre y <b>Exportar Excel</b> lo descarga para imprimir y firmar.</>,
 };
 
 /* Manual rápido dentro del portal (Perfil → Ayuda). Mismo contenido que docs/manual-de-uso.md */
 export default function Ayuda({ admin }) {
-  const modulos = MODULES.filter((m) => !m.soon && USOS[m.id]);
+  const { usuario } = useSesion();
+  const modulos = modulosDe(usuario).filter((m) => !m.soon && USOS[m.id]);
 
   return (
     <section className="lst-grupo perfil-seccion" aria-labelledby="perfil-ayuda">

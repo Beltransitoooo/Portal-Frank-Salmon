@@ -4,6 +4,8 @@
  * - `soon: true` marca los que todavía están en desarrollo (su tarjeta del inicio dice «En desarrollo»
  *   y no aparecen en la barra de navegación).
  *   Cuando uno esté listo, cambia su `Component` por la pantalla real y quita `soon`.
+ * - `permiso` marca un módulo restringido: solo lo ven las cuentas que tienen ese permiso
+ *   (Perfil → Usuarios → Editar). Sin el permiso no aparece en ningún lado y el servidor tampoco responde.
  */
 import { IconSupplier, IconArrivals, IconUrgent, IconBox, IconUsers, IconPayroll, IconMenuBook } from './Icons';
 import Proveedores from './proveedores';
@@ -55,7 +57,7 @@ export const MODULES = [
     title: 'Nómina',
     description: 'Percepciones, deducciones y pagos del personal.',
     icon: IconPayroll,
-    soon: true,
+    permiso: 'nomina',
     Component: Nomina,
   },
   {
@@ -66,3 +68,6 @@ export const MODULES = [
     Component: Menu,
   },
 ];
+/* Módulos que puede ver un usuario: todos menos los restringidos sin su permiso */
+export const modulosDe = (usuario) =>
+  MODULES.filter((m) => !m.permiso || (usuario?.permisos || []).includes(m.permiso));

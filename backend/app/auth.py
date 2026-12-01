@@ -109,3 +109,13 @@ def requiere_admin(usuario: models.Usuario = Depends(usuario_actual)) -> models.
     if usuario.rol != "admin":
         raise HTTPException(status_code=403, detail="Solo un administrador puede gestionar usuarios.")
     return usuario
+
+
+def requiere_permiso(modulo: str):
+    """Módulo restringido (p. ej. Nómina): solo las cuentas con ese permiso lo ven y lo editan,
+    sin importar el rol. Responde 404 para no revelar que el módulo existe."""
+    def _dependencia(usuario: models.Usuario = Depends(usuario_actual)) -> models.Usuario:
+        if modulo not in usuario.permisos:
+            raise HTTPException(status_code=404, detail="No encontrado.")
+        return usuario
+    return _dependencia
