@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ModuleHeader from '../../components/Moduleheader';
 import Modal from '../../components/Modal';
-import { SkeletonList } from '../../components/Skeleton';
+import '../../components/Skeleton.css';
 import { api, nuevoId } from '../../lib/api';
 import {
   COLUMNAS, SIN_TOTAL, dias, fechaCorta, granTotal, leerNumero, pesos, rotuloSemana, sumarDias, totalDe, valorDe,
@@ -44,15 +44,53 @@ function descargar(blob, nombre) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+const SALIDA_MS = 220; // lo que tarda en desvanecerse un renglón o la tabla
+
+/* Resumen de una semana para el selector (lo mismo que devuelve GET /nomina/semanas) */
+const resumenDe = (s) => ({
+  id: s.id, inicio: s.inicio, fin: s.fin, personas: s.renglones.length,
+  granTotal: s.renglones.reduce((t, r) => t + granTotal(r), 0),
+});
+const masReciente = (a, b) => b.inicio.localeCompare(a.inicio);
+
+/* Rueda pequeña para botones y avisos */
+const Rueda = () => <span className="nom-rueda" aria-hidden="true" />;
+
+/* Esqueleto con la forma de la tabla mientras llega la primera semana */
+function TablaCargando() {
+  return (
+    <div className="nom-tabla nom-esqueleto" role="status" aria-busy="true">
+      <span className="nom-oculto">Cargando la nómina…</span>
+      <div className="nom-esq-head" aria-hidden="true" />
+      {Array.from({ length: 6 }, (_, i) => (
+        <div className="nom-esq-fila" key={i} aria-hidden="true">
+          <span className="skel" style={{ width: 180, height: 13 }} />
+          <span className="skel" style={{ width: 70, height: 13 }} />
+          {Array.from({ length: 6 }, (__, j) => <span key={j} className="skel" style={{ width: 64, height: 13 }} />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Nomina({ onBack }) {
   const [semanas, setSemanas] = useState(null); // resumen de cada semana (más reciente primero)
   const [semanaId, setSemanaId] = useState(null);
   const [semana, setSemana] = useState(null); // { id, inicio, fin, renglones }
+  const [cargandoSemana, setCargandoSemana] = useState(false);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(null); // { tipo: 'semana' | 'persona' | 'quitar' | 'borrarSemana' | 'reemplazar', ... }
-  const [ocupado, setOcupado] = useState(''); // 'importar' | 'exportar' mientras corre
+  const [tarea, setTarea] = useState(null); // { tipo: 'importar' | 'exportar' | 'borrar', texto } mientras corre
+  const [entrada, setEntrada] = useState(0); // al cambiar, los renglones entran con animación
+  const [saliendo, setSaliendo] = useState(false); // la tabla se desvanece (semana borrada)
+  const [quitando, setQuitando] = useState(() => new Set()); // renglones desvaneciéndose
+  const [pendientes, setPendientes] = useState(0); // celdas guardándose
+  const [guardadoEn, setGuardadoEn] = useState(null); // para el aviso «Guardado»
   const [toast, setToast] = useState(null);
   const archivoRef = useRef(null);
+  const cache = useRef(new Map()); // semanas ya descargadas: cambiar entre ellas es instantáneo
+  const pedido = useRef(0); // descarta respuestas de una semana que ya no está elegida
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -60,92 +98,174 @@ export default function Nomina({ onBack }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const cargarSemanas = useCallback(async (elegir) => {
+  useEffect(() => {
+    if (!guardadoEn) return undefined;
+    const t = setTimeout(() => setGuardadoEn(null), 2200);
+    return () => clearTimeout(t);
+  }, [guardadoEn]);
+
+  /* Cambia la semana abierta y su copia en caché a la vez */
+  const cambiarSemana = useCallback((fn) => {
+    setSemana((s) => {
+      if (!s) return s;
+      const nueva = fn(s);
+      cache.current.set(nueva.id, nueva);
+      return nueva;
+    });
+  }, []);
+
+  const cargarSemanas = useCallback(async ({ silencioso = false } = {}) => {
     try {
       const lista = await api('/nomina/semanas');
       setSemanas(lista);
       setError('');
-      setSemanaId((actual) => {
-        if (elegir) return elegir;
-        return lista.some((s) => s.id === actual) ? actual : lista[0]?.id ?? null;
-      });
+      setSemanaId((actual) => (lista.some((s) => s.id === actual) ? actual : lista[0]?.id ?? null));
       return true;
     } catch (err) {
-      if (err.status !== 401) setError(err.detalle || 'No hay conexión con el servidor.');
+      if (!silencioso && err.status !== 401) setError(err.detalle || 'No hay conexión con el servidor.');
       return false;
     }
   }, []);
 
-  const cargarSemana = useCallback(async (id) => {
-    if (!id) { setSemana(null); return true; }
+  useEffect(() => { cargarSemanas(); }, [cargarSemanas]);
+
+  /* Al elegir una semana: si ya se descargó se muestra al instante; si no, se pide al servidor
+   * dejando la anterior atenuada (o el esqueleto) mientras llega */
+  useEffect(() => {
+    const n = ++pedido.current;
+    if (!semanaId) { setSemana(null); setCargandoSemana(false); return; }
+    const guardada = cache.current.get(semanaId);
+    if (guardada) {
+      setSemana(guardada);
+      setEntrada((e) => e + 1);
+      setCargandoSemana(false);
+      return;
+    }
+    setCargandoSemana(true);
+    api(`/nomina/semanas/${encodeURIComponent(semanaId)}`)
+      .then((s) => {
+        cache.current.set(s.id, s);
+        if (n !== pedido.current) return;
+        setSemana(s);
+        setEntrada((e) => e + 1);
+      })
+      .catch((err) => {
+        if (n !== pedido.current) return;
+        if (err.status === 404) cargarSemanas();
+        else if (err.status !== 401) setToast(err.detalle || 'No se pudo cargar la semana.');
+      })
+      .finally(() => { if (n === pedido.current) setCargandoSemana(false); });
+  }, [semanaId, cargarSemanas]);
+
+  /* Precarga en segundo plano las dos semanas vecinas para que cambiar sea instantáneo */
+  useEffect(() => {
+    if (!semanas || !semana) return undefined;
+    const i = semanas.findIndex((s) => s.id === semana.id);
+    const vecinas = [semanas[i + 1], semanas[i - 1]].filter((s) => s && !cache.current.has(s.id));
+    if (!vecinas.length) return undefined;
+    const t = setTimeout(() => {
+      vecinas.forEach((s) => api(`/nomina/semanas/${encodeURIComponent(s.id)}`)
+        .then((d) => { if (!cache.current.has(d.id)) cache.current.set(d.id, d); })
+        .catch(() => {}));
+    }, 700);
+    return () => clearTimeout(t);
+  }, [semanas, semana]);
+
+  /* «Actualizar»: descarta la caché y trae todo de nuevo */
+  const recargar = async () => {
+    cache.current.clear();
+    const ok = await cargarSemanas();
+    if (!ok || !semanaId) return ok;
     try {
-      setSemana(await api(`/nomina/semanas/${encodeURIComponent(id)}`));
+      const s = await api(`/nomina/semanas/${encodeURIComponent(semanaId)}`);
+      cache.current.set(s.id, s);
+      setSemana(s);
       return true;
-    } catch (err) {
-      if (err.status === 404) cargarSemanas();
-      else if (err.status !== 401) setToast(err.detalle || 'No se pudo cargar la semana.');
+    } catch {
       return false;
     }
-  }, [cargarSemanas]);
+  };
 
-  useEffect(() => { cargarSemanas(); }, [cargarSemanas]);
-  useEffect(() => {
-    setSemana((s) => (s && s.id === semanaId ? s : null));
-    cargarSemana(semanaId);
-  }, [semanaId, cargarSemana]);
-
-  const recargar = async () => {
-    const ok = await cargarSemanas();
-    return ok && (await cargarSemana(semanaId));
+  /* Muestra una semana recién creada o importada sin volver a pedir la lista */
+  const ponerSemana = (nueva) => {
+    [...cache.current.values()].forEach((s) => { if (s.inicio === nueva.inicio) cache.current.delete(s.id); });
+    cache.current.set(nueva.id, nueva);
+    pedido.current += 1; // cualquier carga pendiente ya no aplica
+    setSemanas((lista) => [resumenDe(nueva), ...(lista || []).filter((s) => s.id !== nueva.id && s.inicio !== nueva.inicio)].sort(masReciente));
+    setSemana(nueva);
+    setSemanaId(nueva.id); // el efecto de semanaId la toma de la caché y anima la entrada
+    setCargandoSemana(false);
+    cargarSemanas({ silencioso: true }); // confirma con el servidor sin bloquear
   };
 
   /* ---------- Edición de celdas (se ve al instante; si el servidor falla, se regresa) ---------- */
   const guardarCelda = async (renglon, campo, valor) => {
     const previo = renglon[campo];
-    const poner = (v) => setSemana((s) => s && ({
+    const poner = (v) => cambiarSemana((s) => ({
       ...s, renglones: s.renglones.map((r) => (r.id === renglon.id ? { ...r, [campo]: v } : r)),
     }));
     poner(valor);
+    setPendientes((p) => p + 1);
     try {
       await api(`/nomina/renglones/${encodeURIComponent(renglon.id)}`, { method: 'PATCH', body: { [campo]: valor } });
+      setGuardadoEn(Date.now());
     } catch (err) {
       poner(previo);
       if (err.status !== 401) setToast(err.detalle || 'No se guardó el cambio. Revisa tu conexión.');
     }
+    setPendientes((p) => p - 1);
   };
 
+  /* El renglón se desvanece mientras el servidor lo borra; si falla, regresa */
   const quitarPersona = async (r) => {
     setModal(null);
-    setSemana((s) => s && ({ ...s, renglones: s.renglones.filter((x) => x.id !== r.id) }));
-    try {
-      await api(`/nomina/renglones/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+    setQuitando((q) => new Set(q).add(r.id));
+    const [res] = await Promise.allSettled([
+      api(`/nomina/renglones/${encodeURIComponent(r.id)}`, { method: 'DELETE' }),
+      espera(SALIDA_MS),
+    ]);
+    if (res.status === 'fulfilled') {
+      cambiarSemana((s) => ({ ...s, renglones: s.renglones.filter((x) => x.id !== r.id) }));
       setToast(`Se quitó a ${r.nombre} de esta semana.`);
-    } catch (err) {
-      cargarSemana(semanaId);
-      if (err.status !== 401) setToast(err.detalle || 'No se pudo quitar. Revisa tu conexión.');
+    } else if (res.reason?.status !== 401) {
+      setToast(res.reason?.detalle || 'No se pudo quitar. Revisa tu conexión.');
     }
+    setQuitando((q) => { const n = new Set(q); n.delete(r.id); return n; });
   };
 
+  /* La ventana se queda con «Borrando…» hasta que el servidor responde; luego la tabla se
+   * desvanece y se abre la semana siguiente (ya precargada casi siempre) */
   const borrarSemana = async () => {
-    setModal(null);
+    const actual = semana;
+    setTarea({ tipo: 'borrar', texto: 'Borrando la semana…' });
     try {
-      await api(`/nomina/semanas/${encodeURIComponent(semanaId)}`, { method: 'DELETE' });
-      setToast('Se borró la semana.');
-      setSemanaId(null);
-      cargarSemanas();
+      await api(`/nomina/semanas/${encodeURIComponent(actual.id)}`, { method: 'DELETE' });
+      setModal(null);
+      setSaliendo(true);
+      await espera(SALIDA_MS);
+      const lista = semanas || [];
+      const i = lista.findIndex((s) => s.id === actual.id);
+      const restantes = lista.filter((s) => s.id !== actual.id);
+      const siguiente = restantes[Math.min(Math.max(i, 0), restantes.length - 1)] ?? null;
+      cache.current.delete(actual.id);
+      setSemanas(restantes);
+      setSemana(null);
+      setSemanaId(siguiente?.id ?? null);
+      setToast(`Se borró la semana del ${fechaCorta(actual.inicio)} al ${fechaCorta(actual.fin)}.`);
     } catch (err) {
       if (err.status !== 401) setToast(err.detalle || 'No se pudo borrar. Revisa tu conexión.');
     }
+    setSaliendo(false);
+    setTarea(null);
   };
 
   /* ---------- Excel ---------- */
   const importar = async (archivo, reemplazar = false) => {
-    setOcupado('importar');
+    setTarea({ tipo: 'importar', texto: reemplazar ? `Reemplazando con «${archivo.name}»…` : `Leyendo «${archivo.name}»…` });
     try {
       const nueva = await api(`/nomina/importar${reemplazar ? '?reemplazar=true' : ''}`, { method: 'POST', body: archivo });
       setModal(null);
-      setSemana(nueva);
-      await cargarSemanas(nueva.id);
+      ponerSemana(nueva);
       setToast(`Se importó la semana del ${fechaCorta(nueva.inicio)} con ${nueva.renglones.length} personas.`);
     } catch (err) {
       if (err.status === 409) setModal({ tipo: 'reemplazar', archivo, mensaje: err.detalle });
@@ -154,24 +274,30 @@ export default function Nomina({ onBack }) {
         setToast(err.detalle || 'No se pudo importar el archivo. Revisa tu conexión.');
       }
     }
-    setOcupado('');
+    setTarea(null);
   };
 
   const exportar = async () => {
     if (!semana) return;
-    setOcupado('exportar');
+    setTarea({ tipo: 'exportar', texto: 'Preparando el Excel…' });
     try {
       const blob = await api(`/nomina/semanas/${encodeURIComponent(semana.id)}/excel`, { respuesta: 'blob' });
       descargar(blob, `NOMINA FRANK SALMON ${semana.inicio}.xlsx`);
+      setToast('Listo: el Excel se descargó.');
     } catch (err) {
       if (err.status !== 401) setToast(err.detalle || 'No se pudo exportar. Revisa tu conexión.');
     }
-    setOcupado('');
+    setTarea(null);
   };
 
   const renglones = semana?.renglones ?? [];
-  const total = renglones.reduce((s, r) => s + granTotal(r), 0);
-  const sinDias = renglones.filter((r) => !r.diasLaborados).length;
+  const contables = renglones.filter((r) => !quitando.has(r.id)); // los que se están quitando ya no suman
+  const total = contables.reduce((s, r) => s + granTotal(r), 0);
+  const sinDias = contables.filter((r) => !r.diasLaborados).length;
+  const importando = tarea?.tipo === 'importar';
+  const borrando = tarea?.tipo === 'borrar';
+  const ocupada = cargandoSemana || importando || borrando; // la tabla se atenúa
+  const cerrarModal = () => { if (!tarea) setModal(null); };
 
   return (
     <div className="mod nom">
@@ -186,21 +312,21 @@ export default function Nomina({ onBack }) {
         {semanas && semanas.length > 0 && (
           <label className="nom-semana">
             <span className="nom-oculto">Semana</span>
-            <select value={semanaId ?? ''} onChange={(e) => setSemanaId(e.target.value)}>
+            <select value={semanaId ?? ''} onChange={(e) => setSemanaId(e.target.value)} disabled={importando || borrando}>
               {semanas.map((s) => <option key={s.id} value={s.id}>{rotuloSemana(s)}</option>)}
             </select>
           </label>
         )}
         <div className="nom-acciones">
-          <button type="button" className="lst-btn ghost nom-btn" onClick={() => archivoRef.current?.click()} disabled={ocupado === 'importar'}>
-            {ICON_SUBIR}{ocupado === 'importar' ? 'Importando…' : 'Importar Excel'}
+          <button type="button" className="lst-btn ghost nom-btn" onClick={() => archivoRef.current?.click()} disabled={Boolean(tarea)}>
+            {importando ? <Rueda /> : ICON_SUBIR}{importando ? 'Importando…' : 'Importar Excel'}
           </button>
           {semana && (
-            <button type="button" className="lst-btn ghost nom-btn" onClick={exportar} disabled={ocupado === 'exportar'}>
-              {ICON_BAJAR}{ocupado === 'exportar' ? 'Exportando…' : 'Exportar Excel'}
+            <button type="button" className="lst-btn ghost nom-btn" onClick={exportar} disabled={Boolean(tarea) || cargandoSemana}>
+              {tarea?.tipo === 'exportar' ? <Rueda /> : ICON_BAJAR}{tarea?.tipo === 'exportar' ? 'Exportando…' : 'Exportar Excel'}
             </button>
           )}
-          <button type="button" className="lst-agregar" onClick={() => setModal({ tipo: 'semana' })}>
+          <button type="button" className="lst-agregar" onClick={() => setModal({ tipo: 'semana' })} disabled={Boolean(tarea)}>
             {ICON_MAS}Nueva semana
           </button>
         </div>
@@ -217,36 +343,54 @@ export default function Nomina({ onBack }) {
         />
       </div>
 
-      {!semanas && !error && <SkeletonList count={4} />}
+      {/* Aviso de lo que está pasando (importar / exportar / borrar) */}
+      <div className="nom-aviso-zona" aria-live="polite">
+        {tarea && tarea.tipo !== 'borrar' && (
+          <div className="nom-aviso" role="status">
+            <Rueda />
+            <span><b>{tarea.texto}</b>{importando && <small>Puede tardar unos segundos.</small>}</span>
+          </div>
+        )}
+      </div>
+
+      {!semanas && !error && <TablaCargando />}
 
       {error && (
         <div className="lst-empty" role="alert">
           <b>No hay conexión con el servidor</b>
           <p>{error}</p>
+          <button type="button" className="lst-btn" onClick={() => { setError(''); setSemanas(null); cargarSemanas(); }}>Reintentar</button>
         </div>
       )}
 
-      {semanas && semanas.length === 0 && (
-        <div className="lst-empty">
+      {semanas && semanas.length === 0 && !importando && (
+        <div className="lst-empty nom-aparece">
           <b>Todavía no hay semanas</b>
           <p>Usa «Importar Excel» para cargar la nómina desde tu archivo de siempre, o «Nueva semana» para capturarla aquí.</p>
         </div>
       )}
 
+      {semanas && semanas.length > 0 && !semana && <TablaCargando />}
+
       {semana && (
-        <>
+        <div className={`nom-semana-vista${saliendo ? ' saliendo' : ''}`}>
           <p className="lst-resumen">
             <span>
-              Del <b>{fechaCorta(semana.inicio)}</b> al <b>{fechaCorta(semana.fin)}</b> · <b>{renglones.length}</b>{' '}
-              {renglones.length === 1 ? 'persona' : 'personas'} · Gran total <b>{pesos(total)}</b>
+              Del <b>{fechaCorta(semana.inicio)}</b> al <b>{fechaCorta(semana.fin)}</b> · <b>{contables.length}</b>{' '}
+              {contables.length === 1 ? 'persona' : 'personas'} · Gran total{' '}
+              <b key={Math.round(total * 100)} className="nom-destello">{pesos(total)}</b>
               {sinDias > 0 && <> · <span className="lst-alerta">{sinDias} sin días capturados</span></>}
+              <span className={`nom-guardado${pendientes > 0 ? ' activo' : guardadoEn ? ' listo' : ''}`} aria-live="polite">
+                {pendientes > 0 ? <><Rueda />Guardando…</> : guardadoEn ? <>✓ Guardado</> : null}
+              </span>
             </span>
-            <button type="button" className="lst-peligro" onClick={() => setModal({ tipo: 'borrarSemana' })}>
+            <button type="button" className="lst-peligro" onClick={() => setModal({ tipo: 'borrarSemana' })} disabled={Boolean(tarea) || cargandoSemana}>
               {ICON_BORRAR}Borrar semana
             </button>
           </p>
 
-          <div className="nom-tabla" role="region" aria-label="Tabla de nómina" tabIndex={0}>
+          <div className="nom-tabla" role="region" aria-label="Tabla de nómina" aria-busy={ocupada} tabIndex={0}>
+            {ocupada && <span className="nom-barra" aria-hidden="true" />}
             <table>
               <caption className="nom-oculto">Nómina {rotuloSemana(semana)}</caption>
               <thead>
@@ -257,9 +401,13 @@ export default function Nomina({ onBack }) {
                   <th scope="col"><span className="nom-oculto">Quitar</span></th>
                 </tr>
               </thead>
-              <tbody>
-                {renglones.map((r) => (
-                  <tr key={r.id} className={r.diasLaborados ? '' : 'sin-dias'}>
+              <tbody key={`${semana.id}-${entrada}`}>
+                {renglones.map((r, i) => (
+                  <tr
+                    key={r.id}
+                    className={`nom-fila${r.diasLaborados ? '' : ' sin-dias'}${quitando.has(r.id) ? ' quitando' : ''}`}
+                    style={{ '--i': Math.min(i, 14) }}
+                  >
                     {COLUMNAS.map((c) => (
                       c.calc ? (
                         <td key={c.id} className={`calc dinero${c.fuerte ? ' fuerte' : ''}`}>{pesos(valorDe(c, r))}</td>
@@ -285,12 +433,12 @@ export default function Nomina({ onBack }) {
                   </tr>
                 ))}
               </tbody>
-              {renglones.length > 0 && (
+              {contables.length > 0 && (
                 <tfoot>
                   <tr>
                     {COLUMNAS.map((c, i) => (
                       <td key={c.id} className={`${c.tipo}${c.fuerte ? ' fuerte' : ''}`}>
-                        {i === 1 ? 'TOTAL' : SIN_TOTAL.has(c.id) ? '' : pesos(totalDe(c, renglones))}
+                        {i === 1 ? 'TOTAL' : SIN_TOTAL.has(c.id) ? '' : pesos(totalDe(c, contables))}
                       </td>
                     ))}
                     <td />
@@ -300,22 +448,19 @@ export default function Nomina({ onBack }) {
             </table>
           </div>
 
-          <button type="button" className="frm-add nom-add" onClick={() => setModal({ tipo: 'persona' })}>
+          <button type="button" className="frm-add nom-add" onClick={() => setModal({ tipo: 'persona' })} disabled={ocupada}>
             + Agregar persona a esta semana
           </button>
-        </>
+        </div>
       )}
-
-      {semanas && semanas.length > 0 && !semana && <SkeletonList count={4} />}
 
       {modal?.tipo === 'semana' && (
         <SemanaModal
           semanas={semanas || []}
           onClose={() => setModal(null)}
-          onCreada={async (nueva) => {
+          onCreada={(nueva) => {
             setModal(null);
-            setSemana(nueva);
-            await cargarSemanas(nueva.id);
+            ponerSemana(nueva);
             setToast(`Semana del ${fechaCorta(nueva.inicio)} lista. Captura los días laborados de cada persona.`);
           }}
         />
@@ -327,43 +472,45 @@ export default function Nomina({ onBack }) {
           onClose={() => setModal(null)}
           onAgregada={(r) => {
             setModal(null);
-            setSemana((s) => s && ({ ...s, renglones: [...s.renglones, r] }));
+            cambiarSemana((s) => ({ ...s, renglones: [...s.renglones, r] }));
             setToast(`Se agregó a ${r.nombre}.`);
           }}
         />
       )}
 
       {modal?.tipo === 'quitar' && (
-        <Modal title="Quitar de esta semana" subtitle={modal.r.nombre} onClose={() => setModal(null)}>
+        <Modal title="Quitar de esta semana" subtitle={modal.r.nombre} onClose={cerrarModal}>
           <p className="lst-confirma">Se borra su renglón solo de esta semana; las demás semanas no cambian.</p>
           <div className="lst-actions">
-            <button type="button" className="lst-btn ghost" onClick={() => setModal(null)}>Cancelar</button>
+            <button type="button" className="lst-btn ghost" onClick={cerrarModal}>Cancelar</button>
             <button type="button" className="lst-btn" onClick={() => quitarPersona(modal.r)}>Sí, quitar</button>
           </div>
         </Modal>
       )}
 
       {modal?.tipo === 'borrarSemana' && semana && (
-        <Modal title="Borrar semana" subtitle={`Del ${fechaCorta(semana.inicio)} al ${fechaCorta(semana.fin)}`} onClose={() => setModal(null)}>
+        <Modal title="Borrar semana" subtitle={`Del ${fechaCorta(semana.inicio)} al ${fechaCorta(semana.fin)}`} onClose={cerrarModal}>
           <p className="lst-confirma">
             Se borrará la semana completa con sus {renglones.length} renglones, para siempre. Si quieres conservarla, primero usa «Exportar Excel».
           </p>
           <div className="lst-actions">
-            <button type="button" className="lst-btn ghost" onClick={() => setModal(null)}>Cancelar</button>
-            <button type="button" className="lst-btn" onClick={borrarSemana}>Sí, borrar</button>
+            <button type="button" className="lst-btn ghost" onClick={cerrarModal} disabled={borrando}>Cancelar</button>
+            <button type="button" className="lst-btn nom-btn-carga" onClick={borrarSemana} disabled={borrando} aria-busy={borrando}>
+              {borrando ? <><Rueda />Borrando…</> : 'Sí, borrar'}
+            </button>
           </div>
         </Modal>
       )}
 
       {modal?.tipo === 'reemplazar' && (
-        <Modal title="Esa semana ya existe" subtitle={modal.archivo.name} onClose={() => setModal(null)}>
+        <Modal title="Esa semana ya existe" subtitle={modal.archivo.name} onClose={cerrarModal}>
           <p className="lst-confirma">
             {modal.mensaje} Si la reemplazas, lo capturado en el portal para esa semana se cambia por lo que trae el archivo.
           </p>
           <div className="lst-actions">
-            <button type="button" className="lst-btn ghost" onClick={() => setModal(null)}>Cancelar</button>
-            <button type="button" className="lst-btn" disabled={ocupado === 'importar'} onClick={() => importar(modal.archivo, true)}>
-              {ocupado === 'importar' ? 'Reemplazando…' : 'Reemplazar'}
+            <button type="button" className="lst-btn ghost" onClick={cerrarModal} disabled={importando}>Cancelar</button>
+            <button type="button" className="lst-btn nom-btn-carga" disabled={importando} aria-busy={importando} onClick={() => importar(modal.archivo, true)}>
+              {importando ? <><Rueda />Reemplazando…</> : 'Reemplazar'}
             </button>
           </div>
         </Modal>
